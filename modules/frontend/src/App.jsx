@@ -8,6 +8,10 @@ import CleaningAuditTab from "./tabs/CleaningAuditTab";
 import AnomalyDetectionTab from "./tabs/AnomalyDetectionTab";
 import PredictionTab from "./tabs/PredictionTab";
 
+const API_STARTUP_RETRY_MS = 3000;
+const API_STARTUP_WINDOW_MS = 120000;
+const API_SLOW_RETRY_MS = 30000;
+
 const RESET_SESSION_STATE = {
   pipeline_status: "not_run",
   anomaly_status: "idle",
@@ -35,7 +39,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState("dataset");
   const [uiResetVersion, setUiResetVersion] = useState(0);
   const [resettingSession, setResettingSession] = useState(false);
-  const [healthStatus, setHealthStatus] = useState("Checking API...");
+  const [healthStatus, setHealthStatus] = useState("Starting Opsight...");
+  const [apiReady, setApiReady] = useState(false);
   const [healthError, setHealthError] = useState("");
   const [apiVersion, setApiVersion] = useState("");
   const [pipelineResult, setPipelineResult] = useState(null);
@@ -96,23 +101,34 @@ export default function App() {
   };
 
   useEffect(() => {
+    let cancelled = false;
+    let retryTimer;
+    const startedAt = Date.now();
+
     async function checkApi() {
       const result = await getHealth();
+      if (cancelled) return;
 
       if (result.ok) {
+        setApiReady(true);
         setHealthStatus("API connected");
         setApiVersion(result.data?.version || "");
         setHealthError("");
-      } else {
-        setHealthStatus("API unavailable");
-        setHealthError(result.error || "Unable to reach API");
+        return;
       }
+
+      const stillStarting = Date.now() - startedAt < API_STARTUP_WINDOW_MS;
+      setHealthStatus(stillStarting ? "Starting Opsight..." : "API is taking longer than expected. Retrying automatically...");
+      setHealthError("");
+      retryTimer = setTimeout(checkApi, stillStarting ? API_STARTUP_RETRY_MS : API_SLOW_RETRY_MS);
     }
 
     checkApi();
+    return () => { cancelled = true; clearTimeout(retryTimer); };
   }, []);
 
   useEffect(() => {
+    if (!apiReady) return;
     let cancelled = false;
     const poll = async () => {
       const version = selectionVersion.current;
@@ -122,7 +138,7 @@ export default function App() {
     poll();
     const intervalId = setInterval(poll, 8000);
     return () => { cancelled = true; clearInterval(intervalId); };
-  }, [applySessionState]);
+  }, [apiReady, applySessionState]);
 
   const handleSessionReset = useCallback(async () => {
     setResettingSession(true);
@@ -159,6 +175,7 @@ export default function App() {
         return (
           <DatasetTab
             key={panelKey}
+            apiReady={isDev || apiReady}
             onPipelineComplete={handlePipelineComplete}
             onPipelineStart={handlePipelineStart}
             onAction={handlePipelineAction}

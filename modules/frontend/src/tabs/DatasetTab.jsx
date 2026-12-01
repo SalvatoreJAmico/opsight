@@ -60,7 +60,7 @@ function formatSqlUserMessage(message, isCloudTarget) {
   return message || "Database connection failed. Please try again.";
 }
 
-export default function DatasetTab({ onPipelineComplete, onPipelineStart, onAction, onDatasetChange }) {
+export default function DatasetTab({ apiReady = true, onPipelineComplete, onPipelineStart, onAction, onDatasetChange }) {
   const [targetEnvironment, setTargetEnvironment] = useState(isDev ? "local" : "cloud");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -75,7 +75,7 @@ export default function DatasetTab({ onPipelineComplete, onPipelineStart, onActi
   const isSalesSqlDataset = activeDataset === "sales_sql";
   const datasetSummaryLabel = activeDatasetConfig?.label || result?.dataset_id || "Unknown dataset";
   const sourceMetadata = getSourceMetadata(activeDatasetConfig, result);
-  const isRunDisabled = loading || !activeDataset || (isSalesSqlDataset && sqlReadiness !== "ready");
+  const isRunDisabled = !apiReady || loading || !activeDataset || (isSalesSqlDataset && sqlReadiness !== "ready");
   const isSqlStartInFlight = sqlReadiness === "starting";
 
   function isSqlReadyResponse(response) {
@@ -99,7 +99,7 @@ export default function DatasetTab({ onPipelineComplete, onPipelineStart, onActi
   }
 
   async function handleStartSqlServer() {
-    if (isSqlStartInFlight) {
+    if (!apiReady || isSqlStartInFlight) {
       return;
     }
 
@@ -158,6 +158,7 @@ export default function DatasetTab({ onPipelineComplete, onPipelineStart, onActi
   }
 
   async function handleTrigger() {
+    if (!apiReady) return;
     if (!activeDataset) {
       setError("Select a dataset before running.");
       return;
@@ -344,7 +345,7 @@ export default function DatasetTab({ onPipelineComplete, onPipelineStart, onActi
             <button
               type="button"
               onClick={handleStartSqlServer}
-              disabled={loading || isSqlStartInFlight}
+              disabled={!apiReady || loading || isSqlStartInFlight}
               style={{
                 display: "block",
                 margin: "0 auto",

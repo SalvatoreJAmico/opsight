@@ -85,6 +85,35 @@ describe("App dataset switching", () => {
     });
   });
 
+  it("automatically retries startup without changing the chosen dataset", async () => {
+    vi.useFakeTimers();
+    try {
+      clientMocks.getHealth
+        .mockResolvedValueOnce({ ok: false, status: 503, error: "Waking up" })
+        .mockResolvedValueOnce({ ok: false, status: 0, error: "Request timed out" })
+        .mockResolvedValue({ ok: true, data: { version: "test" } });
+      clientMocks.getSessionState.mockResolvedValue({ ok: true, data: { active_dataset: "sales_csv", pipeline_status: "completed" } });
+      const { unmount } = render(<App />);
+      await act(async () => {});
+      expect(screen.getByText("Starting Opsight...")).toBeInTheDocument();
+      expect(clientMocks.getSessionState).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Switch To Customers" }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(clientMocks.getHealth).toHaveBeenCalledTimes(2);
+      expect(clientMocks.getSessionState).not.toHaveBeenCalled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(screen.getByText("API connected")).toBeInTheDocument();
+      expect(clientMocks.getSessionState).toHaveBeenCalled();
+      expect(screen.getByText("Dataset loaded: customers_json")).toBeInTheDocument();
+      expect(screen.queryByText("Pipeline completed successfully")).not.toBeInTheDocument();
+      unmount();
+      await vi.advanceTimersByTimeAsync(30000);
+      expect(clientMocks.getHealth).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("distinguishes the working demo from its long-term dataset goal", async () => {
     clientMocks.getSessionState.mockResolvedValue({ ok: true, data: {} });
     render(<App />);
@@ -286,6 +315,7 @@ describe("App analysis safety", () => {
     let resolveSession;
     clientMocks.getSessionState.mockImplementation(() => new Promise(resolve => { resolveSession = resolve; }));
     render(<App />);
+    await waitFor(() => expect(clientMocks.getSessionState).toHaveBeenCalled());
     fireEvent.click(screen.getByRole("button", { name: "Switch To Customers" }));
     await act(async () => resolveSession({ ok: true, data: { active_dataset: "sales_csv", pipeline_status: "completed" } }));
     expect(screen.getByText("Dataset loaded: customers_json")).toBeInTheDocument();

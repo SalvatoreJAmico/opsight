@@ -15,6 +15,47 @@ describe("DatasetTab", () => {
     vi.clearAllMocks();
   });
 
+  it.each(["sales_csv", "transactions_json", "userdata_parquet", "employee_xlsx"])(
+    "waits for API readiness and preserves %s selection",
+    async (datasetId) => {
+      triggerPipeline.mockResolvedValue({ ok: true, data: { status: "processed", dataset_id: datasetId } });
+      const { rerender } = render(<DatasetTab apiReady={false} />);
+      fireEvent.change(screen.getByLabelText("Dataset"), { target: { value: datasetId } });
+      expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+      expect(triggerPipeline).not.toHaveBeenCalled();
+      rerender(<DatasetTab apiReady={true} />);
+      expect(screen.getByLabelText("Dataset")).toHaveValue(datasetId);
+      fireEvent.click(screen.getByRole("button", { name: "Run" }));
+      expect(await screen.findByText(/Dataset run triggered successfully/)).toBeInTheDocument();
+      expect(triggerPipeline).toHaveBeenCalledTimes(1);
+      expect(triggerPipeline).toHaveBeenCalledWith(
+        expect.objectContaining({ dataset_id: datasetId }),
+        expect.objectContaining({ baseUrl: expectedDefaultBaseUrl }),
+      );
+      expect(startSqlServer).not.toHaveBeenCalled();
+    },
+  );
+
+  it("preserves SQL selection while waiting for API readiness and uses SQL after startup", async () => {
+    startSqlServer.mockResolvedValue({ ok: true, data: { status: "ready", ready: true } });
+    triggerPipeline.mockResolvedValue({ ok: true, data: { status: "processed", dataset_id: "sales_sql", dataset_source_type: "sql", dataset_source_location: "sql://Northwind/dbo/Orders" } });
+    const { rerender } = render(<DatasetTab apiReady={false} />);
+    fireEvent.change(screen.getByLabelText("Dataset"), { target: { value: "sales_sql" } });
+    expect(screen.getByRole("button", { name: "Start SQL Server" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+    rerender(<DatasetTab apiReady={true} />);
+    expect(screen.getByLabelText("Dataset")).toHaveValue("sales_sql");
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Start SQL Server" }));
+    await screen.findByText("SQL Server is ready");
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    await screen.findByText(/Dataset run triggered successfully/);
+    expect(triggerPipeline).toHaveBeenCalledWith(
+      expect.objectContaining({ dataset_id: "sales_sql" }),
+      expect.objectContaining({ baseUrl: expectedDefaultBaseUrl }),
+    );
+  });
+
   it("shows loading state while request is in progress", async () => {
     triggerPipeline.mockImplementation(
       () => new Promise((resolve) => setTimeout(() => resolve({ ok: true, data: { status: "processed" } }), 20)),
