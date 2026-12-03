@@ -56,6 +56,20 @@ describe("DatasetTab", () => {
     );
   });
 
+  it("reuses landing-screen SQL readiness without starting the database again", async () => {
+    triggerPipeline.mockResolvedValue({ ok: true, data: { status: "processed", dataset_id: "sales_sql" } });
+    render(<DatasetTab initialSqlReadiness="ready" />);
+    fireEvent.change(screen.getByLabelText("Dataset"), { target: { value: "sales_sql" } });
+    expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    await screen.findByText(/Dataset run triggered successfully/);
+    expect(startSqlServer).not.toHaveBeenCalled();
+    expect(triggerPipeline).toHaveBeenCalledWith(
+      expect.objectContaining({ dataset_id: "sales_sql" }),
+      expect.objectContaining({ baseUrl: expectedDefaultBaseUrl }),
+    );
+  });
+
   it("shows loading state while request is in progress", async () => {
     triggerPipeline.mockImplementation(
       () => new Promise((resolve) => setTimeout(() => resolve({ ok: true, data: { status: "processed" } }), 20)),
