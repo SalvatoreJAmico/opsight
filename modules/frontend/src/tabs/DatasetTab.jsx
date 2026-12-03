@@ -60,22 +60,22 @@ function formatSqlUserMessage(message, isCloudTarget) {
   return message || "Database connection failed. Please try again.";
 }
 
-export default function DatasetTab({ onPipelineComplete, onPipelineStart, onAction, onDatasetChange }) {
+export default function DatasetTab({ apiReady = true, initialSqlReadiness = "idle", onPipelineComplete, onPipelineStart, onAction, onDatasetChange }) {
   const [targetEnvironment, setTargetEnvironment] = useState(isDev ? "local" : "cloud");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [result, setResult] = useState(null);
   const [activeDataset, setActiveDataset] = useState(null);
-  const [sqlReadiness, setSqlReadiness] = useState("idle");
-  const [sqlStartupMessage, setSqlStartupMessage] = useState("");
+  const [sqlReadiness, setSqlReadiness] = useState(initialSqlReadiness);
+  const [sqlStartupMessage, setSqlStartupMessage] = useState(initialSqlReadiness === "ready" ? "SQL Server is ready" : "");
   const [sqlStartupError, setSqlStartupError] = useState("");
-  const [sqlStartupProgress, setSqlStartupProgress] = useState(0);
+  const [sqlStartupProgress, setSqlStartupProgress] = useState(initialSqlReadiness === "ready" ? 100 : 0);
   const activeDatasetConfig = DATASETS.find((d) => d.id === activeDataset) || null;
   const isSalesSqlDataset = activeDataset === "sales_sql";
   const datasetSummaryLabel = activeDatasetConfig?.label || result?.dataset_id || "Unknown dataset";
   const sourceMetadata = getSourceMetadata(activeDatasetConfig, result);
-  const isRunDisabled = loading || !activeDataset || (isSalesSqlDataset && sqlReadiness !== "ready");
+  const isRunDisabled = !apiReady || loading || !activeDataset || (isSalesSqlDataset && sqlReadiness !== "ready");
   const isSqlStartInFlight = sqlReadiness === "starting";
 
   function isSqlReadyResponse(response) {
@@ -99,7 +99,7 @@ export default function DatasetTab({ onPipelineComplete, onPipelineStart, onActi
   }
 
   async function handleStartSqlServer() {
-    if (isSqlStartInFlight) {
+    if (!apiReady || isSqlStartInFlight) {
       return;
     }
 
@@ -158,6 +158,7 @@ export default function DatasetTab({ onPipelineComplete, onPipelineStart, onActi
   }
 
   async function handleTrigger() {
+    if (!apiReady) return;
     if (!activeDataset) {
       setError("Select a dataset before running.");
       return;
@@ -227,7 +228,7 @@ export default function DatasetTab({ onPipelineComplete, onPipelineStart, onActi
             <div style={{ display: "flex", justifyContent: "center", gap: "0.5rem" }}>
               <button
                 type="button"
-                onClick={() => setTargetEnvironment("local")}
+                onClick={() => { if (targetEnvironment !== "local") { setTargetEnvironment("local"); setSqlReadiness("idle"); setSqlStartupMessage(""); setSqlStartupError(""); setSqlStartupProgress(0); } }}
                 disabled={loading || isSqlStartInFlight}
                 style={{
                   padding: "0.4rem 0.9rem",
@@ -244,7 +245,7 @@ export default function DatasetTab({ onPipelineComplete, onPipelineStart, onActi
               </button>
               <button
                 type="button"
-                onClick={() => setTargetEnvironment("cloud")}
+                onClick={() => { if (targetEnvironment !== "cloud") { setTargetEnvironment("cloud"); setSqlReadiness("idle"); setSqlStartupMessage(""); setSqlStartupError(""); setSqlStartupProgress(0); } }}
                 disabled={loading || isSqlStartInFlight}
                 style={{
                   padding: "0.4rem 0.9rem",
@@ -292,10 +293,13 @@ export default function DatasetTab({ onPipelineComplete, onPipelineStart, onActi
             setError("");
             setSuccessMessage("");
             setResult(null);
-            setSqlReadiness("idle");
-            setSqlStartupMessage("");
+            // Only the landing-screen readiness can be reused on an initial selection.
+            // Manual SQL checks retain the original dataset-switch reset behaviour.
+            const prewarmed = initialSqlReadiness === "ready" && targetEnvironment === (isDev ? "local" : "cloud");
+            setSqlReadiness(prewarmed ? "ready" : "idle");
+            setSqlStartupMessage(prewarmed ? "SQL Server is ready" : "");
             setSqlStartupError("");
-            setSqlStartupProgress(0);
+            setSqlStartupProgress(prewarmed ? 100 : 0);
 
             onDatasetChange?.(nextDataset);
           }}
@@ -344,7 +348,7 @@ export default function DatasetTab({ onPipelineComplete, onPipelineStart, onActi
             <button
               type="button"
               onClick={handleStartSqlServer}
-              disabled={loading || isSqlStartInFlight}
+              disabled={!apiReady || loading || isSqlStartInFlight}
               style={{
                 display: "block",
                 margin: "0 auto",

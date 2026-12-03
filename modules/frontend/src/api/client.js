@@ -249,12 +249,14 @@ export async function saveVariableSelection({ baseUrl, target, compare } = {}) {
 export async function getHealth() {
   return request(ENDPOINTS.HEALTH, {
     method: "GET",
+    timeoutMs: 10000,
   });
 }
 
 export async function getSessionState() {
   return request(ENDPOINTS.SESSION_STATE, {
     method: "GET",
+    timeoutMs: 10000,
   });
 }
 

@@ -1,5 +1,7 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
-import { getHealth, getSessionState, resetSession } from "./api/client";
+import { getHealth, getSessionState, resetSession, startSqlServer } from "./api/client";
+import { resolveBaseUrl } from "./config/env";
+import StartupScreen from "./components/StartupScreen";
 import GlobalStatusBar from "./components/GlobalStatusBar";
 import DatasetTab from "./tabs/DatasetTab";
 import MetricsTab from "./tabs/MetricsTab";
@@ -7,6 +9,10 @@ import ChartsTab from "./tabs/ChartsTab";
 import CleaningAuditTab from "./tabs/CleaningAuditTab";
 import AnomalyDetectionTab from "./tabs/AnomalyDetectionTab";
 import PredictionTab from "./tabs/PredictionTab";
+
+const API_STARTUP_RETRY_MS = 3000;
+const API_STARTUP_WINDOW_MS = 120000;
+const API_SLOW_RETRY_MS = 30000;
 
 const RESET_SESSION_STATE = {
   pipeline_status: "not_run",
@@ -35,7 +41,10 @@ export default function App() {
   const [activeTab, setActiveTab] = useState("dataset");
   const [uiResetVersion, setUiResetVersion] = useState(0);
   const [resettingSession, setResettingSession] = useState(false);
-  const [healthStatus, setHealthStatus] = useState("Checking API...");
+  const [healthStatus, setHealthStatus] = useState("Starting Opsight...");
+  const [apiReady, setApiReady] = useState(false);
+  const [startup, setStartup] = useState({ phase: "api", attempt: 0, delayed: false, diagnostic: "", sql: "pending" });
+  const [initialSqlReadiness, setInitialSqlReadiness] = useState("idle");
   const [healthError, setHealthError] = useState("");
   const [apiVersion, setApiVersion] = useState("");
   const [pipelineResult, setPipelineResult] = useState(null);
@@ -96,33 +105,97 @@ export default function App() {
   };
 
   useEffect(() => {
-    async function checkApi() {
-      const result = await getHealth();
+    let cancelled = false;
+    let retryTimer;
+    const startedAt = Date.now();
 
-      if (result.ok) {
-        setHealthStatus("API connected");
-        setApiVersion(result.data?.version || "");
-        setHealthError("");
-      } else {
-        setHealthStatus("API unavailable");
-        setHealthError(result.error || "Unable to reach API");
+    let attempt = 0;
+    let sqlTask;
+    const target = isDev ? "local" : "cloud";
+    function warmSql(configured) {
+      if (!configured) {
+        setStartup(previous => ({ ...previous, sql: "unconfigured" }));
+        return Promise.resolve("idle");
       }
+      if (!sqlTask) {
+        setStartup(previous => ({ ...previous, sql: "starting" }));
+        sqlTask = (async () => {
+          try {
+            const result = await startSqlServer({ target, baseUrl: resolveBaseUrl(target), timeoutMs: 120000 });
+            return result.ok && (result.data?.ready === true || result.data?.status === "ready") ? "ready" : "failed";
+          } catch {
+            return "failed";
+          }
+        })().then(status => {
+          if (!cancelled) setStartup(previous => ({ ...previous, sql: status }));
+          return status;
+        });
+      }
+      return sqlTask;
+    }
+
+    async function checkApi() {
+      attempt += 1;
+      setStartup(previous => ({ ...previous, phase: "api", attempt, diagnostic: "" }));
+      let phase = "api";
+      let result;
+      try {
+        result = await getHealth();
+        if (cancelled) return;
+        if (result.ok && result.data?.status === "ok") {
+          phase = "session";
+          setStartup(previous => ({ ...previous, phase }));
+          const version = result.data.version || "";
+          const sql = warmSql(result.data.sql_configured === true);
+          result = await getSessionState();
+          if (cancelled) return;
+          const state = result.data;
+          if (result.ok && state && ["not_run", "running", "completed", "failed"].includes(state.pipeline_status)) {
+            setStartup(previous => ({ ...previous, phase: "sql" }));
+            const sqlStatus = await sql;
+            if (cancelled) return;
+            setInitialSqlReadiness(sqlStatus);
+            setSessionState(state);
+            setApiVersion(version);
+            setApiReady(true);
+            setHealthStatus("API connected");
+            setHealthError("");
+            return;
+          }
+        }
+      } catch {
+        if (cancelled) return;
+        result = { ok: false, status: 0 };
+      }
+      const delayed = Date.now() - startedAt >= API_STARTUP_WINDOW_MS;
+      // Public diagnostics describe the failed stage, without exposing raw errors,
+      // credentials, cloud URLs, or other infrastructure information.
+      const diagnostic = result?.ok
+        ? "Unexpected service response"
+        : result?.status > 0
+          ? `Service returned HTTP ${result.status}`
+          : result?.error === "Request timed out"
+            ? "Service did not respond in time"
+            : "Service connection unavailable";
+      setStartup(previous => ({ ...previous, phase, attempt, delayed, diagnostic }));
+      retryTimer = setTimeout(checkApi, delayed ? API_SLOW_RETRY_MS : API_STARTUP_RETRY_MS);
     }
 
     checkApi();
-  }, []);
+    return () => { cancelled = true; clearTimeout(retryTimer); };
+  }, [isDev]);
 
   useEffect(() => {
+    if (!apiReady) return;
     let cancelled = false;
     const poll = async () => {
       const version = selectionVersion.current;
       const result = await getSessionState();
       if (!cancelled) applySessionState(result, version);
     };
-    poll();
     const intervalId = setInterval(poll, 8000);
     return () => { cancelled = true; clearInterval(intervalId); };
-  }, [applySessionState]);
+  }, [apiReady, applySessionState]);
 
   const handleSessionReset = useCallback(async () => {
     setResettingSession(true);
@@ -159,6 +232,8 @@ export default function App() {
         return (
           <DatasetTab
             key={panelKey}
+            apiReady={isDev || apiReady}
+            initialSqlReadiness={initialSqlReadiness}
             onPipelineComplete={handlePipelineComplete}
             onPipelineStart={handlePipelineStart}
             onAction={handlePipelineAction}
@@ -179,6 +254,8 @@ export default function App() {
         return null;
     }
   };
+
+  if (!apiReady) return <StartupScreen startup={startup} />;
 
   return (
     <div style={{ maxWidth: "1100px", margin: "0 auto", padding: "2rem" }}>
@@ -249,6 +326,11 @@ export default function App() {
         )}
       </header>
 
+      {initialSqlReadiness === "failed" && (
+        <p role="status" style={{ marginBottom: "1rem", color: "var(--text)" }}>
+          SQL database did not become ready during startup. File datasets remain available.
+        </p>
+      )}
       <GlobalStatusBar sessionState={sessionState} />
 
       <nav

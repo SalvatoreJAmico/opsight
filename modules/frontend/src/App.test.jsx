@@ -6,12 +6,14 @@ const clientMocks = vi.hoisted(() => ({
   getHealth: vi.fn(),
   getSessionState: vi.fn(),
   resetSession: vi.fn(),
+  startSqlServer: vi.fn(),
 }));
 
 vi.mock("./api/client", () => ({
   getHealth: clientMocks.getHealth,
   getSessionState: clientMocks.getSessionState,
   resetSession: clientMocks.resetSession,
+  startSqlServer: clientMocks.startSqlServer,
 }));
 
 vi.mock("./tabs/DatasetTab", () => ({
@@ -69,7 +71,7 @@ describe("App dataset switching", () => {
     vi.clearAllMocks();
     clientMocks.getHealth.mockResolvedValue({
       ok: true,
-      data: { version: "test" },
+      data: { status: "ok", version: "test" },
     });
     clientMocks.resetSession.mockResolvedValue({
       ok: true,
@@ -85,9 +87,106 @@ describe("App dataset switching", () => {
     });
   });
 
-  it("distinguishes the working demo from its long-term dataset goal", async () => {
-    clientMocks.getSessionState.mockResolvedValue({ ok: true, data: {} });
+  it("keeps the dashboard closed and automatically retries both backend checks", async () => {
+    vi.useFakeTimers();
+    try {
+      clientMocks.getHealth
+        .mockResolvedValueOnce({ ok: false, status: 503 })
+        .mockResolvedValue({ ok: true, data: { status: "ok", version: "test" } });
+      clientMocks.getSessionState
+        .mockResolvedValueOnce({ ok: false, status: 0, error: "Request timed out" })
+        .mockResolvedValue({ ok: true, data: { active_dataset: "sales_csv", pipeline_status: "completed" } });
+      const { unmount } = render(<App />);
+      await act(async () => {});
+      expect(screen.getByText("Starting Opsight...")).toBeInTheDocument();
+      expect(screen.getByRole("progressbar")).toHaveValue(1);
+      expect(screen.getByText(/HTTP 503/)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Dataset" })).not.toBeInTheDocument();
+      expect(clientMocks.getSessionState).not.toHaveBeenCalled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(screen.getByRole("progressbar")).toHaveValue(3);
+      expect(screen.getByText(/Service did not respond in time/)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Dataset" })).not.toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(screen.getByText("API connected")).toBeInTheDocument();
+      expect(screen.getByText("Pipeline completed successfully")).toBeInTheDocument();
+      expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+      unmount();
+      await vi.advanceTimersByTimeAsync(30000);
+      expect(clientMocks.getHealth).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("warms SQL concurrently with session verification and waits for the result", async () => {
+    let resolveSql;
+    let resolveSession;
+    clientMocks.getHealth.mockResolvedValue({ ok: true, data: { status: "ok", sql_configured: true } });
+    clientMocks.startSqlServer.mockImplementation(() => new Promise(resolve => { resolveSql = resolve; }));
+    clientMocks.getSessionState.mockImplementation(() => new Promise(resolve => { resolveSession = resolve; }));
     render(<App />);
+    await waitFor(() => expect(clientMocks.startSqlServer).toHaveBeenCalledTimes(1));
+    expect(clientMocks.getSessionState).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/SQL database waking up/)).toBeInTheDocument();
+    await act(async () => resolveSession({ ok: true, data: { pipeline_status: "not_run" } }));
+    expect(screen.queryByRole("button", { name: "Dataset" })).not.toBeInTheDocument();
+    await act(async () => resolveSql({ ok: true, data: { status: "ready", ready: true } }));
+    expect(screen.getByText("API connected")).toBeInTheDocument();
+    expect(clientMocks.startSqlServer).toHaveBeenCalledWith(expect.objectContaining({ target: "local", baseUrl: "/api-local" }));
+  });
+
+  it("allows file datasets if configured SQL remains unavailable", async () => {
+    clientMocks.getHealth.mockResolvedValue({ ok: true, data: { status: "ok", sql_configured: true } });
+    clientMocks.startSqlServer.mockResolvedValue({ ok: true, data: { status: "not_ready" } });
+    clientMocks.getSessionState.mockResolvedValue({ ok: true, data: { pipeline_status: "not_run" } });
+    render(<App />);
+    await screen.findByText("API connected");
+    expect(screen.getByText(/SQL database did not become ready/)).toBeInTheDocument();
+  });
+
+  it("uses slow automatic retries after two minutes and stops on unmount", async () => {
+    vi.useFakeTimers();
+    try {
+      clientMocks.getHealth.mockResolvedValue({ ok: false, status: 503 });
+      const { unmount } = render(<App />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(120000); });
+      expect(screen.getByText(/Startup is taking longer than expected/)).toBeInTheDocument();
+      const calls = clientMocks.getHealth.mock.calls.length;
+      await act(async () => { await vi.advanceTimersByTimeAsync(29000); });
+      expect(clientMocks.getHealth).toHaveBeenCalledTimes(calls);
+      unmount();
+      await vi.advanceTimersByTimeAsync(30000);
+      expect(clientMocks.getHealth).toHaveBeenCalledTimes(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not open on malformed health or session responses", async () => {
+    vi.useFakeTimers();
+    try {
+      clientMocks.getHealth.mockResolvedValueOnce({ ok: true, data: "<html>" })
+        .mockResolvedValue({ ok: true, data: { status: "ok" } });
+      clientMocks.getSessionState.mockResolvedValueOnce({ ok: true, data: {} })
+        .mockResolvedValue({ ok: true, data: { pipeline_status: "not_run" } });
+      render(<App />);
+      await act(async () => {});
+      expect(screen.getByText(/Unexpected service response/)).toBeInTheDocument();
+      expect(clientMocks.getSessionState).not.toHaveBeenCalled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(screen.queryByRole("button", { name: "Dataset" })).not.toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(screen.getByRole("button", { name: "Dataset" })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("distinguishes the working demo from its long-term dataset goal", async () => {
+    clientMocks.getSessionState.mockResolvedValue({ ok: true, data: { pipeline_status: "not_run" } });
+    render(<App />);
+    await screen.findByText("API connected");
     expect(screen.getByText("A working demo for operational analytics, visualization, and anomaly detection.")).toBeInTheDocument();
     expect(screen.getByText("Tested with selected CSV, SQL, JSON, Parquet, and XLSX datasets. Long-term goal: support every dataset.")).toBeInTheDocument();
     await screen.findByText("API connected");
@@ -233,7 +332,7 @@ describe("App dataset switching", () => {
 describe("App analysis safety", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    clientMocks.getHealth.mockResolvedValue({ ok: true, data: {} });
+    clientMocks.getHealth.mockResolvedValue({ ok: true, data: { status: "ok" } });
   });
 
   it("restores completed run metrics from the session after reload", async () => {
@@ -250,7 +349,7 @@ describe("App analysis safety", () => {
   it.each(["not_run", "running", "failed"])("blocks anomaly for a selected dataset with %s status", async (status) => {
     clientMocks.getSessionState.mockResolvedValue({ ok: true, data: { active_dataset: "sales_csv", pipeline_status: status } });
     render(<App />);
-    await waitFor(() => expect(clientMocks.getSessionState).toHaveBeenCalled());
+    await screen.findByText("API connected");
     fireEvent.click(screen.getByRole("button", { name: "Anomaly Detection" }));
     expect(screen.getByRole("button", { name: "Run anomaly" })).toBeDisabled();
   });
@@ -282,10 +381,14 @@ describe("App analysis safety", () => {
     await waitFor(() => expect(screen.queryByText("Old anomaly result")).not.toBeInTheDocument());
   });
 
-  it("ignores a stale initial session response after a dataset selection", async () => {
+  it("ignores a stale subsequent session response after a dataset selection", async () => {
     let resolveSession;
-    clientMocks.getSessionState.mockImplementation(() => new Promise(resolve => { resolveSession = resolve; }));
+    clientMocks.getSessionState.mockResolvedValueOnce({ ok: true, data: { pipeline_status: "not_run" } })
+      .mockImplementation(() => new Promise(resolve => { resolveSession = resolve; }));
     render(<App />);
+    await screen.findByText("API connected");
+    fireEvent.click(screen.getByRole("button", { name: "Refresh Session" }));
+    await waitFor(() => expect(resolveSession).toBeDefined());
     fireEvent.click(screen.getByRole("button", { name: "Switch To Customers" }));
     await act(async () => resolveSession({ ok: true, data: { active_dataset: "sales_csv", pipeline_status: "completed" } }));
     expect(screen.getByText("Dataset loaded: customers_json")).toBeInTheDocument();
