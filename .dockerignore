@@ -15,3 +15,4 @@ env/
 venv/
 logs/
 data/_archive/
+docs/private/

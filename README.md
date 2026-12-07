@@ -118,7 +118,7 @@ Practical value demonstrated in this repository:
 - anomaly and prediction endpoints
 - static chart asset serving
 
-For endpoint details and examples, see API_DOCUMENTATION.md.
+For endpoint details and examples, see the [API documentation](docs/public/api/API_DOCUMENTATION.md) and [documentation index](docs/README.md).
 
 ## Quick Start
 
@@ -227,7 +227,7 @@ For a local preflight check of the backend runtime contract, run validate_opsigh
 
 For a full live deployment verification pass, run run_live_smoke_tests.bat with the frontend and API URLs.
 
-Deployment runbook and rollback steps are documented in reports/deployment_runbook.md.
+Deployment runbook and rollback steps are documented in the [deployment runbook](docs/public/deployment/deployment_runbook.md).
 
 ## Repository Map
 
