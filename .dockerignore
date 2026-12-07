@@ -16,3 +16,8 @@ venv/
 logs/
 data/_archive/
 docs/private/
+# Local generated data and archived artifacts
+data/static/
+data/records.json
+data/records.parquet
+_recycle/

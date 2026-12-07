@@ -20,10 +20,10 @@ RUN pip install --no-cache-dir --upgrade pip && \
 
 COPY modules ./modules
 COPY run_pipeline.py ./run_pipeline.py
-COPY data ./data
+COPY data/opsight_sample_sales.csv ./data/opsight_sample_sales.csv
 COPY configs ./configs
 
-RUN mkdir -p logs reports
+RUN mkdir -p logs reports data/static/plots
 
 EXPOSE 8000
 

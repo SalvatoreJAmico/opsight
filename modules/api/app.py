@@ -328,8 +328,8 @@ from .routes.status import router as status_router
 
 # Setup static files directory
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-STATIC_DIR = PROJECT_ROOT / "static"
-STATIC_DIR.mkdir(exist_ok=True)
+STATIC_DIR = PROJECT_ROOT / "data" / "static"
+STATIC_DIR.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(title="Opsight API", version=runtime_config.app_version)
 

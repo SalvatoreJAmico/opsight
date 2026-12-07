@@ -235,6 +235,7 @@ Deployment runbook and rollback steps are documented in the [deployment runbook]
 opsight/
 |-- configs/            runtime and deployment configuration
 |-- data/               sample datasets and persisted records
+|   `-- static/plots/   generated chart images (local, Git-ignored)
 |-- logs/               pipeline execution logs
 |-- modules/
 |   |-- adapter/        source-to-canonical mapping

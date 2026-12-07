@@ -113,7 +113,7 @@ def test_chart_endpoints_return_200_and_valid_image_paths():
 
 
 def test_chart_assets_are_saved_and_served_via_static_routes():
-    static_root = Path(__file__).resolve().parents[1] / "static" / "plots"
+    static_root = Path(__file__).resolve().parents[1] / "data" / "static" / "plots"
 
     for endpoint in CHART_ENDPOINTS:
         response = client.get(endpoint)
@@ -231,6 +231,6 @@ def test_chart_generation_performance_and_image_size_are_reasonable():
         assert max(durations) < 5.0
 
         image_name = image_path.split("/")[-1]
-        disk_path = Path(__file__).resolve().parents[1] / "static" / "plots" / image_name
+        disk_path = Path(__file__).resolve().parents[1] / "data" / "static" / "plots" / image_name
         assert disk_path.exists()
         assert disk_path.stat().st_size < size_limit_bytes

@@ -11,6 +11,10 @@ Chart choices and summaries now follow the columns of the currently persisted ca
 - Dataset changes clear saved variable choices. The UI validates restored choices against the current schema and discards stale chart responses.
 - Categorical scatter comparisons retain the existing explicit encoded-axis labeling; encoding is not evidence of a meaningful numerical relationship.
 
+## Generated chart assets
+
+Chart images are written to `data/static/plots/` at runtime and served through the existing `/static/plots/` URL paths. Only the dedicated `data/static/` directory is mounted for static assets; persisted records and other datasets are not served through that mount. Generated images are excluded from Git and Docker images.
+
 ## Verification limits
 
 The regression suite uses synthetic Northwind-shaped records and equivalent CSV, JSON, Parquet and Excel round trips. SQL query transport is mocked; these tests do not verify a live SQL connection or arbitrary customer data. The existing canonical adapter still selects one ID and one timestamp column and does not retain additional ID/date columns. Unsupported, empty, all-null and non-overlapping inputs do not produce invented charts.
