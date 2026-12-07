@@ -70,10 +70,8 @@ Ingestion -> Adapter -> Canonical Records -> Validation -> Persistence
 														v
 												FastAPI Endpoints
 														|
-							-------------------------------------------------
-							|                                               |
-							v                                               v
-					 React Frontend                                 Legacy Streamlit UI
+														v
+												React Frontend
 ```
 
 ### Canonical Record Contract
@@ -120,11 +118,7 @@ Practical value demonstrated in this repository:
 - anomaly and prediction endpoints
 - static chart asset serving
 
-For endpoint details and examples, see API_DOCUMENTATION.md.
-
-## Reproducible Offline Example
-
-See the [validation-to-anomaly walkthrough](examples/portfolio/README.md) for synthetic input, accepted and rejected records, JSON persistence, and an actual Z-score result. It runs locally without credentials and includes saved evidence and tests. This component example is separate from the live demo and does not claim production model accuracy.
+For endpoint details and examples, see the [API documentation](docs/public/api/API_DOCUMENTATION.md) and [documentation index](docs/README.md).
 
 ## Quick Start
 
@@ -233,7 +227,7 @@ For a local preflight check of the backend runtime contract, run validate_opsigh
 
 For a full live deployment verification pass, run run_live_smoke_tests.bat with the frontend and API URLs.
 
-Deployment runbook and rollback steps are documented in reports/deployment_runbook.md.
+Deployment runbook and rollback steps are documented in the [deployment runbook](docs/public/deployment/deployment_runbook.md).
 
 ## Repository Map
 
@@ -241,6 +235,7 @@ Deployment runbook and rollback steps are documented in reports/deployment_runbo
 opsight/
 |-- configs/            runtime and deployment configuration
 |-- data/               sample datasets and persisted records
+|   `-- static/plots/   generated chart images (local, Git-ignored)
 |-- logs/               pipeline execution logs
 |-- modules/
 |   |-- adapter/        source-to-canonical mapping
@@ -251,7 +246,6 @@ opsight/
 |   |-- intelligence/   analysis-related modules
 |   |-- ml/             anomaly detection and prediction models
 |   |-- persistence/    storage backends
-|   |-- streamlit_ui/   legacy internal dashboard
 |   |-- validation/     record validation and quality checks
 |   `-- visualization/  chart generation
 |-- reports/            run summaries and failure summaries

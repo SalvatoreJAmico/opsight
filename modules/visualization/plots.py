@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
@@ -7,7 +8,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-PLOT_DIR = "static/plots"
+PLOT_DIR = Path(__file__).resolve().parents[2] / "data" / "static" / "plots"
 MAX_CATEGORY_LABEL_CHARS = 18
 MAX_VISIBLE_X_TICKS = 12
 
