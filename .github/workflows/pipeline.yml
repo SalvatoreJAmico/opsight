@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, opsight_2.0]
+    branches: [main, opsight_2.0, "maintenance/**"]
   pull_request:
 
 jobs:
@@ -25,3 +25,36 @@ jobs:
 
       - name: Run tests
         run: python -m pytest
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: modules/frontend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: modules/frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Run frontend tests
+        run: npm test
+      - name: Build frontend
+        run: npm run build
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Build API image (no deployment)
+        run: docker build -t opsight-ci .
+      - name: Verify runtime assets and startup
+        run: |
+          docker run --rm --entrypoint python opsight-ci -c "from pathlib import Path; import pyodbc; assert Path('data/opsight_sample_sales.csv').is_file(); assert not Path('data/records.json').exists(); assert not list(Path('data/static/plots').glob('*.png'))"
+          docker run --rm --env-file .env.example --entrypoint python opsight-ci -c "from fastapi.testclient import TestClient; from modules.api.app import app; client = TestClient(app); assert client.get('/health').status_code == 200"
