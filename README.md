@@ -70,10 +70,8 @@ Ingestion -> Adapter -> Canonical Records -> Validation -> Persistence
 														v
 												FastAPI Endpoints
 														|
-							-------------------------------------------------
-							|                                               |
-							v                                               v
-					 React Frontend                                 Legacy Streamlit UI
+														v
+												React Frontend
 ```
 
 ### Canonical Record Contract
@@ -251,7 +249,6 @@ opsight/
 |   |-- intelligence/   analysis-related modules
 |   |-- ml/             anomaly detection and prediction models
 |   |-- persistence/    storage backends
-|   |-- streamlit_ui/   legacy internal dashboard
 |   |-- validation/     record validation and quality checks
 |   `-- visualization/  chart generation
 |-- reports/            run summaries and failure summaries
