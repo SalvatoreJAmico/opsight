@@ -1,6 +1,7 @@
 """Offline regressions for real schemas, format parity and unsuitable data."""
 import os
 os.environ.setdefault("APP_ENV", "dev")
+os.environ.setdefault("CORS_ALLOWED_ORIGINS", "http://localhost:5173")
 os.environ.setdefault("APP_VERSION", "test")
 os.environ.setdefault("PORT", "8000")
 os.environ.setdefault("UPLOAD_ACCESS_CODE", "test-access-code")
@@ -124,7 +125,10 @@ def test_dirty_dates_remain_date_and_plot_valid_rows(chart_client):
     overview = client.get('/charts/overview').json()
     assert overview['field_types']['Timestamp'] == 'date'
     assert overview['date_summary'][0]['count'] == 2
-    assert overview['date_summary'][0]['missing'] == 1
+    assert overview['date_summary'][0]['missing'] == 0
+    assert overview['date_summary'][0]['invalid'] == 1
+    assert overview['invalid_dates_by_column']['Timestamp'] == 1
+    assert overview['missing_by_column']['Timestamp'] == 0
     response = client.get('/charts/time-line', params={'target_variable':'freight','compare_variable':'Timestamp'})
     assert response.status_code == 200, response.text
 
@@ -168,3 +172,71 @@ def test_no_numeric_column_explains_unsupported_distribution(chart_client):
     response = client.get('/charts/histogram')
     assert response.status_code == 422
     assert 'No usable numeric column' in response.json()['detail']
+
+
+@pytest.mark.parametrize("comparison", ["Profit", "Order Date"])
+def test_superstore_size_high_cardinality_grouped_boxplot_is_bounded(chart_client, comparison):
+    client, seed = chart_client
+    n = 9994
+    frame = pd.DataFrame({"id": range(n), "order_date": pd.date_range("2000-01-01", periods=n).astype(str),
+                          "sales": np.arange(n, dtype=float), "profit": np.arange(n, dtype=float) / 10,
+                          "category": np.resize(["Furniture", "Technology", "Office Supplies"], n)})
+    seed(frame, "sales_csv")
+    with patch("modules.visualization.plots.plt.subplots") as render:
+        response = client.get("/charts/grouped-boxplot", params={"target_variable":"Sales", "compare_variable":comparison})
+        assert response.status_code == 422, response.text
+        assert "distinct groups" in response.json()["detail"]
+        render.assert_not_called()
+    assert client.get("/health").status_code == 200
+    assert client.get("/session/state").json()["pipeline_status"] == "completed"
+    assert client.get("/charts/grouped-boxplot", params={"target_variable":"Sales", "compare_variable":"Category"}).status_code == 200
+
+
+def test_busy_renderer_returns_retryable_error_and_recovers(chart_client):
+    from modules.visualization.plots import _RENDER_LOCK
+    client, seed = chart_client
+    seed(orders())
+    with _RENDER_LOCK:
+        response = client.get("/charts/histogram", params={"target_variable":"freight"})
+        assert response.status_code == 503
+        assert response.headers["retry-after"] == "1"
+        assert "rendering" in response.json()["detail"]
+        assert client.get("/health").status_code == 200
+    assert client.get("/charts/histogram", params={"target_variable":"freight"}).status_code == 200
+
+
+def test_guided_scatter_outputs_do_not_overwrite_each_other(chart_client):
+    client, seed = chart_client
+    seed(orders().assign(Tax=[1.,2.,3.]))
+    a = client.get("/charts/scatter", params={"target_variable":"freight", "compare_variable":"tax"}).json()["image"]
+    b = client.get("/charts/scatter", params={"target_variable":"freight", "compare_variable":"shipcity"}).json()["image"]
+    assert a != b
+
+
+def test_chart_title_subtitle_do_not_overlap():
+    from modules.visualization.plots import plt, _apply_common_enhancements, _finish_layout
+    fig, ax = plt.subplots(figsize=(5,3))
+    try:
+        settings = _apply_common_enhancements(fig, ax, default_title="Title", default_x_label="X", default_y_label="Y", enhancements={"subtitle":"Subtitle"})
+        _finish_layout(fig, settings)
+        fig.canvas.draw()
+        title, subtitle = fig.texts[:2]
+        assert title.get_window_extent().y0 > subtitle.get_window_extent().y1
+        assert subtitle.get_window_extent().y0 > ax.get_window_extent().y1
+    finally:
+        plt.close(fig)
+
+
+def test_audit_distinguishes_invalid_non_null_dates(chart_client, monkeypatch):
+    client, seed = chart_client
+    frame = orders()
+    frame.loc[1, 'OrderDate'] = 'not a date'
+    seed(frame)
+    session_state.set_dataset_source_metadata({"dataset_id":"sales_sql", "source_type":"sql", "source_location":"sql://Northwind/dbo/Orders"})
+    monkeypatch.setattr(api, "ingest_data", lambda **kwargs: frame)
+    result = client.get("/cleaning/audit")
+    assert result.status_code == 200, result.text
+    body = result.json()
+    assert body["invalid_dates_by_column"]["after"]["timestamp"] == 1
+    assert body["missing_by_column"]["after"]["timestamp"] == 0
+    assert body["invalid_rows_removed"]["count"] == 0

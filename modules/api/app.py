@@ -22,6 +22,10 @@ from fastapi.staticfiles import StaticFiles
 from modules.config.storage_config import StorageConfig
 from modules.persistence.local_storage import LocalStorage
 from modules.visualization.plots import (
+    MAX_PLOT_ROWS,
+    MAX_PLOT_GROUPS,
+    PlotLimitError,
+    PlotBusyError,
     create_histogram,
     create_bar_category_chart,
     create_boxplot,
@@ -127,6 +131,15 @@ def _missing_counts(records: list[dict]) -> dict:
     }
 
 
+def _invalid_date_counts(records):
+    if not records:
+        return {}
+    df = _flatten_canonical_records(records)
+    fields, types = schema_for(df)
+    return {str(column): int((df[column].notna() & usable_series(df, column, "date").isna()).sum())
+            for label, column in fields.items() if types[label] == "date"}
+
+
 def _build_chart_context(df: pd.DataFrame, compare_variable: str = "Profit") -> dict:
     """Return per-chart field-role context from the active dataset."""
     resolved_fields = _resolve_assignment_fields(df)
@@ -194,6 +207,8 @@ def get_chart_dataframe() -> pd.DataFrame:
             detail="No dataset loaded. Select and run a dataset to view charts.",
         )
 
+    if len(records) > MAX_PLOT_ROWS:
+        raise HTTPException(status_code=422, detail=f"Charts support at most {MAX_PLOT_ROWS:,} rows. Use a smaller dataset.")
     return _records_to_chart_df(records)
 
 
@@ -227,6 +242,10 @@ def _extract_chart_enhancements(request: Request) -> dict:
     zoom_preset = (query.get("zoom_preset") or "full_range").strip().lower()
     if zoom_preset not in {"full_range", "focus_low_range", "iqr"}:
         zoom_preset = "full_range"
+
+    for field in ("chart_title", "chart_subtitle", "x_label", "y_label", "annotation"):
+        if len(query.get(field) or "") > 160:
+            raise HTTPException(status_code=422, detail="Chart text must be at most 160 characters.")
 
     return {
         "title": query.get("chart_title") or None,
@@ -411,6 +430,10 @@ def histogram(request: Request, target_variable: str | None = None):
         return _build_chart_response(path, enhancements)
     except HTTPException:
         raise
+    except PlotLimitError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except PlotBusyError as exc:
+        raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "1"}) from exc
     except Exception as exc:
         logger.error(f"Histogram generation failed: {str(exc)}")
         raise HTTPException(status_code=500, detail=str(exc))
@@ -440,6 +463,10 @@ def bar_category(
         return _build_chart_response(path, enhancements)
     except HTTPException:
         raise
+    except PlotLimitError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except PlotBusyError as exc:
+        raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "1"}) from exc
     except Exception as exc:
         logger.error(f"Bar chart generation failed: {str(exc)}")
         raise HTTPException(status_code=500, detail=str(exc))
@@ -463,6 +490,10 @@ def boxplot(request: Request, target_variable: str | None = None):
         return _build_chart_response(path, enhancements)
     except HTTPException:
         raise
+    except PlotLimitError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except PlotBusyError as exc:
+        raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "1"}) from exc
     except Exception as exc:
         logger.error(f"Box plot generation failed: {str(exc)}")
         raise HTTPException(status_code=500, detail=str(exc))
@@ -493,6 +524,10 @@ def scatter(
         return _build_chart_response(path, enhancements)
     except HTTPException:
         raise
+    except PlotLimitError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except PlotBusyError as exc:
+        raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "1"}) from exc
     except Exception as exc:
         logger.error(f"Scatter plot generation failed: {str(exc)}")
         raise HTTPException(status_code=500, detail=str(exc))
@@ -523,6 +558,10 @@ def grouped_comparison(
         return _build_chart_response(path, enhancements)
     except HTTPException:
         raise
+    except PlotLimitError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except PlotBusyError as exc:
+        raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "1"}) from exc
     except Exception as exc:
         logger.error(f"Grouped comparison chart generation failed: {str(exc)}")
         raise HTTPException(status_code=500, detail=str(exc))
@@ -553,6 +592,10 @@ def grouped_boxplot(
         return _build_chart_response(path, enhancements)
     except HTTPException:
         raise
+    except PlotLimitError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except PlotBusyError as exc:
+        raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "1"}) from exc
     except Exception as exc:
         logger.error(f"Grouped box plot generation failed: {str(exc)}")
         raise HTTPException(status_code=500, detail=str(exc))
@@ -590,6 +633,10 @@ def time_line_chart(
         return _build_chart_response(path, enhancements)
     except HTTPException:
         raise
+    except PlotLimitError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except PlotBusyError as exc:
+        raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "1"}) from exc
     except Exception as exc:
         logger.error(f"Time line chart generation failed: {str(exc)}")
         raise HTTPException(status_code=500, detail=str(exc))
@@ -640,7 +687,8 @@ def charts_overview():
 
     total_rows = len(df)
     total_columns = len(df.columns)
-    resolved_fields = _resolve_assignment_fields(df)
+    resolved_fields, field_types = schema_for(df)
+    series_by_field = {label: usable_series(df, col, field_types[label]) for label, col in resolved_fields.items()}
     analysis_fields = list(resolved_fields.keys())
 
     def _round_if_number(value):
@@ -653,16 +701,18 @@ def charts_overview():
         return value
 
     missing_by_column = {
-        label: int(_get_assignment_series(df, column, label).isna().sum())
+        label: int((df[column] if field_types[label] == "date" else series_by_field[label]).isna().sum())
         for label, column in resolved_fields.items()
     }
 
+    invalid_dates = {label: int((df[column].notna() & series_by_field[label].isna()).sum())
+                     for label, column in resolved_fields.items() if field_types[label] == "date"}
     numeric_summary = []
-    for label in [name for name, kind in schema_for(df)[1].items() if kind == "numeric"]:
+    for label in [name for name, kind in field_types.items() if kind == "numeric"]:
         column = resolved_fields.get(label)
         if column is None:
             continue
-        series = _get_assignment_series(df, column, label)
+        series = series_by_field[label]
         non_null = series.dropna()
         numeric_summary.append(
             {
@@ -678,28 +728,29 @@ def charts_overview():
         )
 
     date_summary = []
-    for label in [name for name, kind in schema_for(df)[1].items() if kind == "date"]:
+    for label in [name for name, kind in field_types.items() if kind == "date"]:
         column = resolved_fields.get(label)
         if column is None:
             continue
-        series = _get_assignment_series(df, column, label)
+        series = series_by_field[label]
         non_null = series.dropna()
         date_summary.append(
             {
                 "field": label,
                 "count": int(non_null.count()),
-                "missing": int(series.isna().sum()),
+                "missing": int(df[column].isna().sum()),
+                "invalid": invalid_dates[label],
                 "min_date": str(non_null.min().date()) if len(non_null) > 0 else None,
                 "max_date": str(non_null.max().date()) if len(non_null) > 0 else None,
             }
         )
 
     categorical_summary = []
-    for label in [name for name, kind in schema_for(df)[1].items() if kind == "categorical"]:
+    for label in [name for name, kind in field_types.items() if kind == "categorical"]:
         column = resolved_fields.get(label)
         if column is None:
             continue
-        series = _get_assignment_series(df, column, label)
+        series = series_by_field[label]
         non_null = series.dropna()
         value_counts = non_null.astype(str).value_counts().head(10)
         top_values = [
@@ -721,8 +772,8 @@ def charts_overview():
 
     stats: dict = {}
     sales_column = resolved_fields.get(ASSIGNMENT_TARGET_VARIABLE)
-    if sales_column is not None and schema_for(df)[1].get(ASSIGNMENT_TARGET_VARIABLE) == "numeric":
-        series = _get_assignment_series(df, sales_column, ASSIGNMENT_TARGET_VARIABLE).dropna()
+    if sales_column is not None and field_types.get(ASSIGNMENT_TARGET_VARIABLE) == "numeric":
+        series = series_by_field[ASSIGNMENT_TARGET_VARIABLE].dropna()
         if len(series) > 0:
             stats = {
                 "min": _round_if_number(series.min()),
@@ -750,16 +801,19 @@ def charts_overview():
         },
         "fields": analysis_fields,
         "missing_by_column": missing_by_column,
+        "invalid_dates_by_column": invalid_dates,
+        "distinct_group_counts": {label: int(series.nunique(dropna=True)) for label, series in series_by_field.items()},
+        "max_plot_groups": MAX_PLOT_GROUPS,
         "numeric_summary": numeric_summary,
         "date_summary": date_summary,
         "categorical_summary": categorical_summary,
         "chart_context": chart_context,
-        "field_types": schema_for(df)[1],
+        "field_types": field_types,
         "assignment_analysis": {
             "target_variable": default_target(df)[0],
             "target_options": default_target(df)[1],
-            "compare_options": [label for label, col in resolved_fields.items() if _get_assignment_series(df, col, label).notna().any()],
-            "field_types": schema_for(df)[1],
+            "compare_options": [label for label, col in resolved_fields.items() if series_by_field[label].notna().any()],
+            "field_types": field_types,
         },
         **stats,
     }
@@ -767,6 +821,7 @@ def charts_overview():
 
 @app.get("/cleaning/audit")
 def cleaning_audit_overview():
+    _require_chart_dataset_ready()
     config = StorageConfig()
     storage = LocalStorage(storage_path=config.storage_path)
     cleaned_records = storage.load_records()
@@ -829,6 +884,10 @@ def cleaning_audit_overview():
         "missing_by_column": {
             "before": _missing_counts(canonical_records),
             "after": _missing_counts(cleaned_records),
+        },
+        "invalid_dates_by_column": {
+            "before": _invalid_date_counts(canonical_records),
+            "after": _invalid_date_counts(cleaned_records),
         },
         "duplicates": {
             "before": len(duplicate_before.get("duplicate_records", [])),

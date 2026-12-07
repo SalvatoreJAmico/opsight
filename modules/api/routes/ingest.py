@@ -99,6 +99,7 @@ async def ingest_data_endpoint(payload: dict, request: Request):
     try:
         response = _run_pipeline_for_payload(payload)
         set_pipeline_status("completed")
+        response["pipeline_run_id"] = get_session_state()["pipeline_run_id"]
         set_pipeline_summary(response)
         return response
     except Exception:
@@ -154,6 +155,7 @@ async def trigger_pipeline_endpoint(payload: PipelineTriggerRequest, request: Re
         response["dataset_source_name"] = source_metadata["source_name"]
         response["dataset_source_url"] = source_metadata["source_url"]
         response["dataset_source_location"] = source_metadata["source_location"]
+        response["pipeline_run_id"] = get_session_state()["pipeline_run_id"]
         set_pipeline_summary(response)
         return response
 
@@ -195,6 +197,7 @@ async def trigger_pipeline_endpoint(payload: PipelineTriggerRequest, request: Re
         response["dataset_source_name"] = source_metadata["source_name"]
         response["dataset_source_url"] = source_metadata["source_url"]
         response["dataset_source_location"] = source_metadata["source_location"]
+        response["pipeline_run_id"] = get_session_state()["pipeline_run_id"]
         set_pipeline_summary(response)
         return response
 

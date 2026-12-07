@@ -129,7 +129,7 @@ function withEnhancementParams(params = {}, enhancements = {}) {
 export async function getHistogram({ baseUrl, targetVariable, enhancements } = {}) {
   return request(
     buildChartPath("/charts/histogram", withEnhancementParams({ target_variable: targetVariable }, enhancements)),
-    { method: "GET" },
+    { method: "GET", timeoutMs: 45000 },
     baseUrl,
   );
 }
@@ -146,7 +146,7 @@ export async function getBarCategory({ baseUrl, targetVariable, compareVariable,
         enhancements,
       ),
     ),
-    { method: "GET" },
+    { method: "GET", timeoutMs: 45000 },
     baseUrl,
   );
 }
@@ -154,7 +154,7 @@ export async function getBarCategory({ baseUrl, targetVariable, compareVariable,
 export async function getBoxplot({ baseUrl, targetVariable, enhancements } = {}) {
   return request(
     buildChartPath("/charts/boxplot", withEnhancementParams({ target_variable: targetVariable }, enhancements)),
-    { method: "GET" },
+    { method: "GET", timeoutMs: 45000 },
     baseUrl,
   );
 }
@@ -171,7 +171,7 @@ export async function getScatter({ baseUrl, targetVariable, compareVariable, enh
         enhancements,
       ),
     ),
-    { method: "GET" },
+    { method: "GET", timeoutMs: 45000 },
     baseUrl,
   );
 }
@@ -188,7 +188,7 @@ export async function getGroupedComparison({ baseUrl, targetVariable, compareVar
         enhancements,
       ),
     ),
-    { method: "GET" },
+    { method: "GET", timeoutMs: 45000 },
     baseUrl,
   );
 }
@@ -205,7 +205,7 @@ export async function getGroupedBoxplot({ baseUrl, targetVariable, compareVariab
         enhancements,
       ),
     ),
-    { method: "GET" },
+    { method: "GET", timeoutMs: 45000 },
     baseUrl,
   );
 }
@@ -222,20 +222,20 @@ export async function getTimeLine({ baseUrl, targetVariable, compareVariable, en
         enhancements,
       ),
     ),
-    { method: "GET" },
+    { method: "GET", timeoutMs: 45000 },
     baseUrl,
   );
 }
 export async function getChartOverview({ baseUrl } = {}) {
-  return request(ENDPOINTS.CHARTS_OVERVIEW, { method: "GET" }, baseUrl);
+  return request(ENDPOINTS.CHARTS_OVERVIEW, { method: "GET", timeoutMs: 45000 }, baseUrl);
 }
 
 export async function getCleaningAudit({ baseUrl } = {}) {
-  return request(ENDPOINTS.CLEANING_AUDIT, { method: "GET" }, baseUrl);
+  return request(ENDPOINTS.CLEANING_AUDIT, { method: "GET", timeoutMs: 45000 }, baseUrl);
 }
 
 export async function getVariableSelection({ baseUrl } = {}) {
-  return request(ENDPOINTS.VARIABLE_SELECTION, { method: "GET" }, baseUrl);
+  return request(ENDPOINTS.VARIABLE_SELECTION, { method: "GET", timeoutMs: 45000 }, baseUrl);
 }
 
 export async function saveVariableSelection({ baseUrl, target, compare } = {}) {

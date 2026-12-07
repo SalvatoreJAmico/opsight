@@ -1,4 +1,7 @@
 import os
+from functools import wraps
+from hashlib import sha256
+from threading import Lock
 from pathlib import Path
 import matplotlib
 
@@ -11,6 +14,54 @@ import pandas as pd
 PLOT_DIR = Path(__file__).resolve().parents[2] / "data" / "static" / "plots"
 MAX_CATEGORY_LABEL_CHARS = 18
 MAX_VISIBLE_X_TICKS = 12
+MAX_PLOT_GROUPS = 24
+MAX_PLOT_ROWS = 100_000
+_RENDER_LOCK = Lock()
+
+
+class PlotLimitError(ValueError):
+    """A chart would exceed the supported rendering budget."""
+
+
+class PlotBusyError(RuntimeError):
+    """Another render is already using Matplotlib."""
+
+
+def bounded_render(func):
+    @wraps(func)
+    def render(df, *args, **kwargs):
+        if len(df) > MAX_PLOT_ROWS:
+            raise PlotLimitError(f"Charts support at most {MAX_PLOT_ROWS:,} rows. Use a smaller dataset.")
+        if not _RENDER_LOCK.acquire(blocking=False):
+            raise PlotBusyError("Another chart is rendering. Wait briefly and retry.")
+        existing = set(plt.get_fignums())
+        try:
+            return func(df, *args, **kwargs)
+        finally:
+            for number in set(plt.get_fignums()) - existing:
+                plt.close(number)
+            _RENDER_LOCK.release()
+    return render
+
+
+def _check_group_count(series, label):
+    count = series.nunique(dropna=True)
+    if count > MAX_PLOT_GROUPS:
+        raise PlotLimitError(
+            f"{label} has {count:,} distinct groups; this chart supports up to {MAX_PLOT_GROUPS}. "
+            "Choose a lower-cardinality comparison, a scatter plot for numeric values, or a time-based line chart for dates."
+        )
+
+
+def _comparison_filename(stem, target_label, compare_label):
+    # Different guided comparisons must not overwrite each other's PNGs.
+    key = sha256(repr((target_label, compare_label)).encode()).hexdigest()[:16]
+    return f"{stem}_{key}.png"
+
+
+def _finish_layout(fig, normalized):
+    fig.tight_layout(rect=(0, 0, 1, 0.82) if normalized.get("subtitle") else None)
+
 
 
 DEFAULT_ENHANCEMENTS = {
@@ -274,13 +325,16 @@ def _apply_common_enhancements(
 ) -> dict:
     normalized = _normalize_enhancements(enhancements)
 
-    ax.set_title(normalized["title"] or default_title)
+    if normalized["subtitle"]:
+        fig.suptitle(normalized["title"] or default_title, y=0.98, fontsize=12, va="top")
+    else:
+        ax.set_title(normalized["title"] or default_title)
     ax.set_xlabel(normalized["x_label"] or default_x_label)
     ax.set_ylabel(normalized["y_label"] or default_y_label)
     ax.grid(normalized["show_grid"])
 
     if normalized["subtitle"]:
-        fig.text(0.5, 0.98, normalized["subtitle"], ha="center", va="top", fontsize=9)
+        fig.text(0.5, 0.885, normalized["subtitle"], ha="center", va="top", fontsize=9)
 
     if normalized["annotation"]:
         ax.annotate(
@@ -296,6 +350,7 @@ def _apply_common_enhancements(
     return normalized
 
 
+@bounded_render
 def create_histogram(df: pd.DataFrame, target_column, target_label: str, enhancements: dict | None = None) -> str:
     _ensure_plot_dir()
     filename = "hist_metric.png"
@@ -333,19 +388,22 @@ def create_histogram(df: pd.DataFrame, target_column, target_label: str, enhance
         y_series=None,
     )
 
-    fig.tight_layout()
+    _finish_layout(fig, normalized)
     fig.savefig(full_path, dpi=80, bbox_inches="tight")
     plt.close(fig)
 
     return f"/static/plots/{filename}"
 
 
+@bounded_render
 def create_bar_category_chart(df: pd.DataFrame, compare_column, compare_label: str, enhancements: dict | None = None) -> str:
     _ensure_plot_dir()
-    filename = "bar_category.png"
+    filename = _comparison_filename("bar_category", None, compare_label)
     full_path = os.path.join(PLOT_DIR, filename)
 
-    counts = _get_plot_series(df, compare_column, compare_label).dropna().astype(str).value_counts().sort_index()
+    compare = _get_plot_series(df, compare_column, compare_label).dropna().astype(str)
+    _check_group_count(compare, compare_label)
+    counts = compare.value_counts().sort_index()
 
     labels = counts.index.astype(str).tolist()
     normalized = _normalize_enhancements(enhancements)
@@ -372,7 +430,7 @@ def create_bar_category_chart(df: pd.DataFrame, compare_column, compare_label: s
         x_is_categorical=True,
     )
 
-    fig.tight_layout()
+    _finish_layout(fig, normalized)
 
     fig.savefig(full_path, dpi=100, bbox_inches="tight")
     plt.close(fig)
@@ -380,6 +438,7 @@ def create_bar_category_chart(df: pd.DataFrame, compare_column, compare_label: s
     return f"/static/plots/{filename}"
 
 
+@bounded_render
 def create_boxplot(df: pd.DataFrame, target_column, target_label: str, enhancements: dict | None = None) -> str:
     _ensure_plot_dir()
     filename = "boxplot_metric.png"
@@ -422,13 +481,14 @@ def create_boxplot(df: pd.DataFrame, target_column, target_label: str, enhanceme
         x_is_categorical=True,
     )
 
-    fig.tight_layout()
+    _finish_layout(fig, normalized)
     fig.savefig(full_path, dpi=80, bbox_inches="tight")
     plt.close(fig)
 
     return f"/static/plots/{filename}"
 
 
+@bounded_render
 def create_scatter_plot(
     df: pd.DataFrame,
     target_column,
@@ -438,7 +498,7 @@ def create_scatter_plot(
     enhancements: dict | None = None,
 ) -> str:
     _ensure_plot_dir()
-    filename = "scatter_metric_secondary.png"
+    filename = _comparison_filename("scatter_metric_secondary", target_label, compare_label)
     full_path = os.path.join(PLOT_DIR, filename)
 
     target_series, x_axis_label = _get_scatter_axis_series(df, target_column, target_label)
@@ -483,13 +543,14 @@ def create_scatter_plot(
         y_series=plot_frame["y"],
     )
 
-    fig.tight_layout()
+    _finish_layout(fig, normalized)
     fig.savefig(full_path, dpi=80, bbox_inches="tight")
     plt.close(fig)
 
     return f"/static/plots/{filename}"
 
 
+@bounded_render
 def create_grouped_comparison_chart(
     df: pd.DataFrame,
     target_column,
@@ -499,7 +560,7 @@ def create_grouped_comparison_chart(
     enhancements: dict | None = None,
 ) -> str:
     _ensure_plot_dir()
-    filename = "grouped_comparison.png"
+    filename = _comparison_filename("grouped_comparison", target_label, compare_label)
     full_path = os.path.join(PLOT_DIR, filename)
 
     normalized = _normalize_enhancements(enhancements)
@@ -518,6 +579,7 @@ def create_grouped_comparison_chart(
     if plot_frame.empty:
         raise ValueError("No plottable values available after applying visualization controls.")
 
+    _check_group_count(plot_frame["compare"], compare_label)
     grouped = plot_frame.groupby("compare")["target"].mean().sort_index()
 
     labels = grouped.index.astype(str).tolist()
@@ -544,7 +606,7 @@ def create_grouped_comparison_chart(
         x_is_categorical=True,
     )
 
-    fig.tight_layout()
+    _finish_layout(fig, normalized)
 
     fig.savefig(full_path, dpi=100, bbox_inches="tight")
     plt.close(fig)
@@ -552,6 +614,7 @@ def create_grouped_comparison_chart(
     return f"/static/plots/{filename}"
 
 
+@bounded_render
 def create_grouped_boxplot_chart(
     df: pd.DataFrame,
     target_column,
@@ -561,7 +624,7 @@ def create_grouped_boxplot_chart(
     enhancements: dict | None = None,
 ) -> str:
     _ensure_plot_dir()
-    filename = "grouped_boxplot.png"
+    filename = _comparison_filename("grouped_boxplot", target_label, compare_label)
     full_path = os.path.join(PLOT_DIR, filename)
 
     normalized = _normalize_enhancements(enhancements)
@@ -580,6 +643,7 @@ def create_grouped_boxplot_chart(
     if plot_frame.empty:
         raise ValueError("No valid rows available for grouped box plot.")
 
+    _check_group_count(plot_frame["compare"], compare_label)
     grouped_series = []
     labels = []
     for category, category_rows in plot_frame.groupby("compare"):
@@ -620,7 +684,7 @@ def create_grouped_boxplot_chart(
         x_is_categorical=True,
     )
 
-    fig.tight_layout()
+    _finish_layout(fig, normalized)
 
     fig.savefig(full_path, dpi=100, bbox_inches="tight")
     plt.close(fig)
@@ -628,6 +692,7 @@ def create_grouped_boxplot_chart(
     return f"/static/plots/{filename}"
 
 
+@bounded_render
 def create_time_line_chart(
     df: pd.DataFrame,
     target_column,
@@ -637,7 +702,7 @@ def create_time_line_chart(
     enhancements: dict | None = None,
 ) -> str:
     _ensure_plot_dir()
-    filename = "time_line.png"
+    filename = _comparison_filename("time_line", target_label, compare_label)
     full_path = os.path.join(PLOT_DIR, filename)
 
     normalized = _normalize_enhancements(enhancements)
@@ -653,7 +718,7 @@ def create_time_line_chart(
         raise ValueError("Time line chart requires numeric values and a valid date/time field.")
 
     plot_frame = plot_frame.sort_values("compare")
-    plot_frame = plot_frame.set_index("compare").resample("D")["target"].mean().dropna()
+    plot_frame = plot_frame.groupby(plot_frame["compare"].dt.normalize())["target"].mean()
     if plot_frame.empty:
         raise ValueError("Time line chart has no plottable points after date aggregation.")
 
@@ -686,7 +751,7 @@ def create_time_line_chart(
     )
 
     fig.autofmt_xdate()
-    fig.tight_layout()
+    _finish_layout(fig, normalized)
 
     fig.savefig(full_path, dpi=100, bbox_inches="tight")
     plt.close(fig)

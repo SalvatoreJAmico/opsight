@@ -60,13 +60,14 @@ function formatSqlUserMessage(message, isCloudTarget) {
   return message || "Database connection failed. Please try again.";
 }
 
-export default function DatasetTab({ apiReady = true, initialSqlReadiness = "idle", onPipelineComplete, onPipelineStart, onAction, onDatasetChange }) {
+export default function DatasetTab({ apiReady = true, initialSqlReadiness = "idle", activeDatasetId, pipelineRunning = false, onPipelineComplete, onPipelineStart, onAction, onDatasetChange }) {
   const [targetEnvironment, setTargetEnvironment] = useState(isDev ? "local" : "cloud");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [result, setResult] = useState(null);
-  const [activeDataset, setActiveDataset] = useState(null);
+  const [localDataset, setActiveDataset] = useState(null);
+  const activeDataset = activeDatasetId === undefined ? localDataset : activeDatasetId;
   const [sqlReadiness, setSqlReadiness] = useState(initialSqlReadiness);
   const [sqlStartupMessage, setSqlStartupMessage] = useState(initialSqlReadiness === "ready" ? "SQL Server is ready" : "");
   const [sqlStartupError, setSqlStartupError] = useState("");
@@ -75,7 +76,7 @@ export default function DatasetTab({ apiReady = true, initialSqlReadiness = "idl
   const isSalesSqlDataset = activeDataset === "sales_sql";
   const datasetSummaryLabel = activeDatasetConfig?.label || result?.dataset_id || "Unknown dataset";
   const sourceMetadata = getSourceMetadata(activeDatasetConfig, result);
-  const isRunDisabled = !apiReady || loading || !activeDataset || (isSalesSqlDataset && sqlReadiness !== "ready");
+  const isRunDisabled = !apiReady || loading || pipelineRunning || !activeDataset || (isSalesSqlDataset && sqlReadiness !== "ready");
   const isSqlStartInFlight = sqlReadiness === "starting";
 
   function isSqlReadyResponse(response) {
@@ -229,7 +230,7 @@ export default function DatasetTab({ apiReady = true, initialSqlReadiness = "idl
               <button
                 type="button"
                 onClick={() => { if (targetEnvironment !== "local") { setTargetEnvironment("local"); setSqlReadiness("idle"); setSqlStartupMessage(""); setSqlStartupError(""); setSqlStartupProgress(0); } }}
-                disabled={loading || isSqlStartInFlight}
+                disabled={loading || pipelineRunning || isSqlStartInFlight}
                 style={{
                   padding: "0.4rem 0.9rem",
                   borderRadius: "6px",
@@ -246,7 +247,7 @@ export default function DatasetTab({ apiReady = true, initialSqlReadiness = "idl
               <button
                 type="button"
                 onClick={() => { if (targetEnvironment !== "cloud") { setTargetEnvironment("cloud"); setSqlReadiness("idle"); setSqlStartupMessage(""); setSqlStartupError(""); setSqlStartupProgress(0); } }}
-                disabled={loading || isSqlStartInFlight}
+                disabled={loading || pipelineRunning || isSqlStartInFlight}
                 style={{
                   padding: "0.4rem 0.9rem",
                   borderRadius: "6px",
@@ -280,7 +281,7 @@ export default function DatasetTab({ apiReady = true, initialSqlReadiness = "idl
             color: "#f9fafb",
           }}
           value={activeDataset || ""}
-          disabled={loading || isSqlStartInFlight}
+          disabled={loading || pipelineRunning || isSqlStartInFlight}
           onChange={(e) => {
             const nextDataset = e.target.value || null;
             const hasChanged = nextDataset !== activeDataset;

@@ -56,6 +56,8 @@ export default function CleaningAuditTab({ activeDatasetId = null }) {
     return toRows(audit?.missing_by_column?.before || {}, audit?.missing_by_column?.after || {});
   }, [audit]);
 
+  const invalidDateRows = toRows(audit?.invalid_dates_by_column?.before, audit?.invalid_dates_by_column?.after);
+
   const handleExport = () => {
     if (!audit) {
       return;
@@ -144,6 +146,13 @@ export default function CleaningAuditTab({ activeDatasetId = null }) {
           ) : (
             <p>No missing value columns were found.</p>
           )}
+
+          <h3>Invalid Dates (non-null, unparseable)</h3>
+          <p>Missing values are reported separately. Invalid dates can remain in structurally valid records; forecasting still rejects unusable timestamps.</p>
+          {invalidDateRows.length > 0 ? <table style={{ width: "100%", marginBottom: "1rem", textAlign: "left" }}>
+            <thead><tr><th>Column</th><th>Before</th><th>After</th></tr></thead>
+            <tbody>{invalidDateRows.map((row) => <tr key={row.field}><td>{row.field}</td><td>{row.before}</td><td>{row.after}</td></tr>)}</tbody>
+          </table> : <p>No date quality data reported.</p>}
 
           <h3>Invalid Rows Removed</h3>
           <p>Total Removed: {audit.invalid_rows_removed?.count ?? 0}</p>

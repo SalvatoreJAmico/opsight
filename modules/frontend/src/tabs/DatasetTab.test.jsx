@@ -381,3 +381,15 @@ it("invalidates analysis at run start and tags completion with the same run vers
   expect(onPipelineComplete).toHaveBeenCalledWith({ records_ingested: 3 }, 42);
   expect(onAction).toHaveBeenCalledWith(42);
 });
+
+
+it("restores the session's active dataset on remount without resetting state", () => {
+  const onDatasetChange = vi.fn();
+  const { unmount } = render(<DatasetTab activeDatasetId="sales_csv" onDatasetChange={onDatasetChange} />);
+  expect(screen.getByLabelText("Dataset")).toHaveValue("sales_csv");
+  expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+  unmount();
+  render(<DatasetTab activeDatasetId="sales_csv" onDatasetChange={onDatasetChange} />);
+  expect(screen.getByLabelText("Dataset")).toHaveValue("sales_csv");
+  expect(onDatasetChange).not.toHaveBeenCalled();
+});

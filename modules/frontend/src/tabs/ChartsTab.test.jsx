@@ -612,6 +612,17 @@ describe("ChartsTab", () => {
     );
   });
 
+  it("resets all chart styling including the selected color", async () => {
+    render(<ChartsTab activeDatasetId="sales_csv" />);
+    await screen.findByLabelText("Target Variable");
+    fireEvent.change(screen.getByLabelText("Color Theme"), { target: { value: "#16a34a" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Histogram" }));
+    await screen.findByAltText("Histogram visualization");
+    fireEvent.click(screen.getByRole("button", { name: "Reset Chart" }));
+    expect(screen.getByLabelText("Color Theme")).toHaveValue("#2563eb");
+    await waitFor(() => expect(getHistogram).toHaveBeenLastCalledWith(expect.objectContaining({ enhancements: expect.objectContaining({ color: "#2563eb", title: "", subtitle: "" }) })));
+  });
+
   it("sends advanced enhancement controls with chart requests", async () => {
     getHistogram.mockResolvedValueOnce(
       SUCCESS_RESPONSE("/static/plots/hist_metric.png", {
@@ -859,5 +870,21 @@ describe("dataset-aware chart selection", () => {
   it("disables charts until a dataset is loaded", () => {
     render(<ChartsTab />);
     for (const radio of screen.getAllByRole("radio")) expect(radio).toBeDisabled();
+  });
+
+  it("skips expensive groups while keeping suitable relationship results", async () => {
+    const response = freightOverview();
+    response.data.max_plot_groups = 24;
+    response.data.distinct_group_counts = { ShipCountry: 50, OrderDate: 100 };
+    getChartOverview.mockResolvedValue(response);
+    getVariableSelection.mockResolvedValue({ ok: true, data: { target: "Freight", compare: ["ShipCountry", "OrderDate"] } });
+    render(<ChartsTab activeDatasetId="sales_sql" />);
+    await screen.findByLabelText("Target Variable");
+    fireEvent.click(screen.getByRole("button", { name: "Run Guided Relationship Analysis" }));
+    await screen.findByText("Relationship charts generated: 2");
+    expect(getGroupedBoxplot).not.toHaveBeenCalled();
+    expect(getScatter).toHaveBeenCalled();
+    expect(getTimeLine).toHaveBeenCalled();
+    expect(screen.getByText(/too many distinct groups/)).toBeInTheDocument();
   });
 });
