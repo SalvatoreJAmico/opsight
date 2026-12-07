@@ -10,6 +10,7 @@ The `public/` directory contains reviewed, shareable technical documents. The re
 - [Deployment and rollback runbook](public/deployment/deployment_runbook.md)
 - [Dataset-aware charts](public/dataset-aware-charts.md)
 - [Functional hardening notes](public/functional-hardening.md)
+- [Startup readiness and diagnostics](public/STARTUP_READINESS.md)
 - [V2 visualization backlog](public/opsight_2_0_data_visualization_issue_backlog.md)
 
 ## Code-local documentation
