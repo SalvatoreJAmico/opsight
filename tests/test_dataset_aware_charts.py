@@ -28,7 +28,7 @@ def chart_client(tmp_path, monkeypatch):
     path = tmp_path / 'records.json'
     monkeypatch.setattr(api, 'StorageConfig', lambda: SimpleNamespace(storage_path=str(path)))
     import modules.visualization.plots as plots
-    monkeypatch.setattr(plots, 'PLOT_DIR', str(tmp_path / 'plots'))
+    monkeypatch.setattr(plots, 'PLOT_DIR', str(tmp_path / "data" / "static" / 'plots'))
     session_state.reset_session_state()
     def seed(frame, dataset='sales_sql'):
         records = adapt_records(frame)

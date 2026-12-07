@@ -7,7 +7,7 @@ This backlog maps the CSC 562 data visualization assignment requirements to conc
 Use this prompt in GitHub Copilot Chat inside the Opsight repository:
 
 ```text
-Create GitHub issues for the Opsight 2.0 data visualization backlog described in docs/opsight_2_0_data_visualization_issue_backlog.md.
+Create GitHub issues for the Opsight 2.0 data visualization backlog described in docs/public/opsight_2_0_data_visualization_issue_backlog.md.
 
 Rules:
 - Create one issue per section under "Issues"

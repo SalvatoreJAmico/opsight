@@ -47,3 +47,10 @@ __azurite_db_blob__.json
 __azurite_db_blob_extent__.json
 __azurite_db_queue__.json
 __azurite_db_queue_extent__.json
+
+# Temporary local maintenance archive
+/_recycle/
+/data/_archive/
+
+# Private local documentation
+/docs/private/
