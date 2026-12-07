@@ -711,6 +711,7 @@ class TestApiLayer(unittest.TestCase):
             )
 
             session_state.set_active_dataset("sales_csv")
+            session_state.set_pipeline_status("completed")
             session_state.set_dataset_source_metadata(
                 {
                     "dataset_id": "sales_csv",

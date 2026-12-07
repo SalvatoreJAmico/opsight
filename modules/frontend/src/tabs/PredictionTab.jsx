@@ -22,13 +22,13 @@ const PREDICTION_EXPLANATIONS = {
     what: "Shows estimated future values based on the trend in earlier values.",
     time: "Values are ordered by timestamp. Forecast steps represent successive records, not fixed calendar intervals.",
     comparison: "Compares how value changes over time, then extends that trend.",
-    where: "This card summarizes returned predictions; predicted rows appear in the model output payload.",
+    where: "The forecast table below lists the estimated value for each future step.",
   },
   moving_average: {
     what: "Shows estimated future values based on recent value history.",
     time: "Values are ordered by timestamp before averaging recent records. Forecast steps are not fixed calendar intervals.",
     comparison: "Compares each new step to prior recent values over time.",
-    where: "This card summarizes returned predictions; predicted rows appear in the model output payload.",
+    where: "The forecast table below lists the estimated value for each future step.",
   },
 };
 
@@ -131,6 +131,14 @@ export default function PredictionTab({ onAction, pipelineCompleted }) {
             loading={state.loading || false}
             error={state.error || ""}
             result={result}
+            resultFooter={futureRows.length ? (
+              <table aria-label={`${model.name} forecast`} style={{ width: "100%", marginTop: "0.75rem", textAlign: "left" }}>
+                <thead><tr><th scope="col">Future step</th><th scope="col">Predicted value</th></tr></thead>
+                <tbody>{futureRows.map((row) => (
+                  <tr key={row.timestamp}><td>{row.timestamp}</td><td>{row.value ?? "N/A"}</td></tr>
+                ))}</tbody>
+              </table>
+            ) : null}
           />
         );
       })}

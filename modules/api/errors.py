@@ -38,6 +38,7 @@ def register_error_handlers(app):
         )
         return JSONResponse(
             status_code=exc.status_code,
+            headers=exc.headers,
             content={
                 "error": "Request failed",
                 "detail": exc.detail

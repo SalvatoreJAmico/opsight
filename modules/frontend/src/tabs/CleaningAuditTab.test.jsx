@@ -36,6 +36,7 @@ describe("CleaningAuditTab", () => {
           before: { Sales: 2, Profit: 1 },
           after: { Sales: 0, Profit: 0 },
         },
+        invalid_dates_by_column: { before: { timestamp: 198 }, after: { timestamp: 198 } },
         duplicates: { before: 3, after: 1 },
         invalid_rows_removed: {
           count: 2,
@@ -58,6 +59,8 @@ describe("CleaningAuditTab", () => {
     expect(screen.getByText("Profit")).toBeInTheDocument();
     expect(screen.getByText("Total Removed: 2")).toBeInTheDocument();
     expect(screen.getByText("Missing timestamp: 1")).toBeInTheDocument();
+    expect(screen.getByText("Invalid Dates (non-null, unparseable)")).toBeInTheDocument();
+    expect(screen.getAllByText("198")).toHaveLength(2);
   });
 
   it("switches API target in dev mode and refetches", async () => {

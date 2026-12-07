@@ -91,12 +91,13 @@ export default function App() {
     pendingDataset.current = null;
     setPendingDatasetId(null);
     setPipelineResult({ datasetId: activeDatasetIdentity, data: result });
-    setSessionState((previous) => ({ ...previous, pipeline_status: "completed" }));
+    setSessionState((previous) => ({ ...previous, pipeline_status: "completed", pipeline_run_id: result?.pipeline_run_id ?? previous?.pipeline_run_id }));
   };
 
   const handlePipelineAction = (version) => {
     if (version != null && version !== selectionVersion.current) return;
     if (runInFlight.current) {
+      selectionVersion.current += 1;
       runInFlight.current = false;
       pendingDataset.current = null;
       setPendingDatasetId(null);
@@ -221,7 +222,8 @@ export default function App() {
   }, [refreshSessionState]);
 
   const panelKey = `${activeTab}-${uiResetVersion}`;
-  const analysisKey = `${panelKey}-${activeDatasetIdentity}-${sessionState?.pipeline_status}-${sessionState?.pipeline_run_id || ""}-${sessionState?.selected_variables?.target || ""}`;
+  const analysisKey = `${panelKey}-${activeDatasetIdentity}-${sessionState?.pipeline_status}-${sessionState?.pipeline_run_id || ""}`;
+  const modelKey = `${analysisKey}-${sessionState?.selected_variables?.target || ""}`;
   const currentMetrics = pipelineCompleted
     ? sessionState?.pipeline_summary || (pipelineResult?.datasetId === activeDatasetIdentity ? pipelineResult.data : null)
     : null;
@@ -233,7 +235,9 @@ export default function App() {
           <DatasetTab
             key={panelKey}
             apiReady={isDev || apiReady}
-            initialSqlReadiness={initialSqlReadiness}
+            initialSqlReadiness={pipelineCompleted && activeDatasetIdentity === "sales_sql" ? "ready" : initialSqlReadiness}
+            activeDatasetId={activeDatasetIdentity}
+            pipelineRunning={sessionState?.pipeline_status === "running"}
             onPipelineComplete={handlePipelineComplete}
             onPipelineStart={handlePipelineStart}
             onAction={handlePipelineAction}
@@ -247,9 +251,9 @@ export default function App() {
       case "cleaning-audit":
         return <CleaningAuditTab key={analysisKey} activeDatasetId={pipelineCompleted ? activeDatasetIdentity : null} />;
       case "anomaly-detection":
-        return <AnomalyDetectionTab key={analysisKey} onAction={refreshSessionState} pipelineCompleted={pipelineCompleted} />;
+        return <AnomalyDetectionTab key={modelKey} onAction={refreshSessionState} pipelineCompleted={pipelineCompleted} />;
       case "prediction":
-        return <PredictionTab key={analysisKey} onAction={refreshSessionState} pipelineCompleted={pipelineCompleted} />;
+        return <PredictionTab key={modelKey} onAction={refreshSessionState} pipelineCompleted={pipelineCompleted} />;
       default:
         return null;
     }

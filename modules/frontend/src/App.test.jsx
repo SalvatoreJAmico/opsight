@@ -41,7 +41,8 @@ vi.mock("./tabs/DatasetTab", () => ({
 
 vi.mock("./tabs/ChartsTab", () => ({
   default: function MockChartsTab() {
-    return <div>Charts</div>;
+    const [started, setStarted] = React.useState(false);
+    return <div>Charts<button onClick={() => setStarted(true)}>Start guided run</button>{started && <p>Guided run active</p>}</div>;
   },
 }));
 
@@ -395,4 +396,25 @@ describe("App analysis safety", () => {
     fireEvent.click(screen.getByRole("button", { name: "Anomaly Detection" }));
     expect(screen.getByRole("button", { name: "Run anomaly" })).toBeDisabled();
   });
+});
+
+
+it("does not remount an active Charts run when polling sees the saved target", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.clearAllMocks();
+    clientMocks.getHealth.mockResolvedValue({ ok: true, data: { status: "ok" } });
+    const base = { active_dataset: "sales_csv", pipeline_status: "completed", pipeline_run_id: "run-1" };
+    clientMocks.getSessionState.mockResolvedValue({ ok: true, data: base });
+    render(<App />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Charts" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start guided run" }));
+    clientMocks.getSessionState.mockResolvedValue({ ok: true, data: { ...base, selected_variables: { target: "Sales", compare: ["Profit"] } } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+    expect(screen.getByText("Guided run active")).toBeInTheDocument();
+    clientMocks.getSessionState.mockResolvedValue({ ok: true, data: { ...base, pipeline_run_id: "run-2" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+    expect(screen.queryByText("Guided run active")).not.toBeInTheDocument();
+  } finally { vi.useRealTimers(); }
 });

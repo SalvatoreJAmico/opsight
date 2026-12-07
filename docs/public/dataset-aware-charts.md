@@ -5,11 +5,15 @@ Chart choices and summaries now follow the columns of the currently persisted ca
 - Numeric target choices contain finite numeric measurements. Boolean, identifier and all-null fields are not suggested as numeric targets.
 - Northwind Orders can chart `freight` without relabeling it as Sales. Canonical timestamps use `Timestamp` outside the legacy Sales view.
 - Category counts work without a numeric measurement. Distribution and relationship charts require a usable numeric target; time-line charts additionally require a date/time comparison. Invalid selections and pairs with no overlapping values return explanatory 422 responses.
-- Partially invalid date fields retain valid dates and report invalid entries as missing. Categorical columns named Sales do not trigger numeric aggregation.
+- Partially invalid date fields retain valid dates and report non-null unparseable dates separately from missing values. Categorical columns named Sales do not trigger numeric aggregation.
 - Chart overview and image requests reject running/failed ingestion and a selected dataset that has not completed processing, preventing a failed switch from relabeling older persisted records.
 - Missing-value summaries cover all analysis fields, including SQL shipping columns.
 - Dataset changes clear saved variable choices. The UI validates restored choices against the current schema and discards stale chart responses.
 - Categorical scatter comparisons retain the existing explicit encoded-axis labeling; encoding is not evidence of a meaningful numerical relationship.
+
+## Rendering limits
+
+Group-based charts allow at most 24 distinct comparison groups; high-cardinality values produce an explanatory HTTP 422 instead of creating thousands of Matplotlib objects. Guided analysis skips these combinations using overview cardinality and continues with suitable scatter and time-based line charts. Chart rendering is limited to 100,000 records, and a busy renderer returns a retryable HTTP 503. The frontend times out chart and audit requests after 45 seconds; this is not a server-side cancellation mechanism.
 
 ## Generated chart assets
 

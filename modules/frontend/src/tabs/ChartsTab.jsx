@@ -202,6 +202,10 @@ export default function ChartsTab({ activeDatasetId = null }) {
     if (["histogram", "boxplot"].includes(chartId)) return "";
     if (!compareOptions.includes(comparison)) return "Select a compare variable.";
     const type = fieldTypes[normalizeFieldName(comparison)];
+    if (["bar-category", "grouped-comparison", "grouped-boxplot"].includes(chartId) &&
+        overview.max_plot_groups && overview.distinct_group_counts?.[comparison] > overview.max_plot_groups) {
+      return `${comparison} has too many distinct groups (limit ${overview.max_plot_groups}). Use a scatter or time-based line chart instead.`;
+    }
     if (chartId === "time-line" && type !== "date") return "Select a date compare variable for a time-based chart.";
     if (chartId === "scatter" && type === "date") return "Use a time-based line chart for a date comparison.";
     return "";
@@ -267,6 +271,7 @@ export default function ChartsTab({ activeDatasetId = null }) {
   const missingValueEntries = Object.entries(overview?.missing_by_column || {}).filter(([, missing]) =>
     Number(missing) > 0,
   );
+  const invalidDateEntries = Object.entries(overview?.invalid_dates_by_column || {}).filter(([, count]) => Number(count) > 0);
   const selectedVariables = Array.from(
     new Set(
       [targetVariable, ...compareVariables]
@@ -322,6 +327,7 @@ export default function ChartsTab({ activeDatasetId = null }) {
             <p style={summaryMetricStyle}>Count: {item.count}</p>
             <p style={summaryMetricStyle}>Missing: {item.missing}</p>
             <hr style={summaryDividerStyle} />
+            <p style={summaryMetricStyle}>Invalid dates: {item.invalid ?? 0}</p>
             <p style={summaryMetricStyle}>Min Date: {item.min_date ?? "N/A"}</p>
             <p style={summaryMetricStyle}>Max Date: {item.max_date ?? "N/A"}</p>
           </div>
@@ -412,6 +418,7 @@ export default function ChartsTab({ activeDatasetId = null }) {
       },
       chart_metadata: chartMetadata,
       missing_by_column: overview.missing_by_column,
+      invalid_dates_by_column: overview.invalid_dates_by_column,
       numeric_summary: overview.numeric_summary,
       date_summary: overview.date_summary,
       categorical_summary: overview.categorical_summary,
@@ -419,7 +426,7 @@ export default function ChartsTab({ activeDatasetId = null }) {
   };
 
   const handleChartSelect = async (chartId, enhancementOverride = null) => {
-    if (chartAvailability(chartId)) return;
+    if (relationshipLoading || chartAvailability(chartId)) return;
     const version = ++requestVersion.current;
     const applied = enhancementOverride || {
       ...buildEnhancementPayload(),
@@ -499,14 +506,14 @@ export default function ChartsTab({ activeDatasetId = null }) {
 
     const nextEnhancements = {
       ...DEFAULT_CHART_ENHANCEMENTS,
-      color: chartEnhancements.color,
     };
     setChartEnhancements(nextEnhancements);
     await handleChartSelect(activeChart, nextEnhancements);
   };
 
   const handleRunRelationshipAnalysis = async () => {
-    const version = requestVersion.current;
+    if (relationshipLoading || loading || overviewLoading || sourceMismatch) return;
+    const version = ++requestVersion.current;
     setRelationshipRuns([]);
     setRelationshipError("");
     setRelationshipLoading(true);
@@ -515,14 +522,19 @@ export default function ChartsTab({ activeDatasetId = null }) {
     const relationshipChartIds = ["scatter", "grouped-boxplot"];
     const runEntries = [];
 
-    for (const compareVariableCandidate of compareVariables) {
+    analysis: for (const compareVariableCandidate of compareVariables) {
       const chartIdsForVariable = [...relationshipChartIds];
       if (fieldTypes[normalizeFieldName(compareVariableCandidate)] === "date") {
         chartIdsForVariable.push("time-line");
       }
 
       for (const chartId of chartIdsForVariable) {
-        if (chartAvailability(chartId, compareVariableCandidate)) continue;
+        if (version !== requestVersion.current) return;
+        const unavailable = chartAvailability(chartId, compareVariableCandidate);
+        if (unavailable) {
+          if (unavailable.includes("too many distinct groups")) failures.push(`${chartId} (${compareVariableCandidate}): ${unavailable}`);
+          continue;
+        }
         const baseUrl = resolveBaseUrl(target);
         let response;
         try {
@@ -555,6 +567,10 @@ export default function ChartsTab({ activeDatasetId = null }) {
         if (version !== requestVersion.current) return;
         if (!response.ok) {
           failures.push(`${chartId} (${compareVariableCandidate}): ${response.error || "Chart request failed."}`);
+          if (response.status === 0 || response.status >= 500) {
+            failures.push("Analysis stopped because the service is unavailable or busy. Retry when it is ready.");
+            break analysis;
+          }
           continue;
         }
         const resolvedImageUrl = resolveApiAssetUrl(response.data?.image, baseUrl);
@@ -573,6 +589,7 @@ export default function ChartsTab({ activeDatasetId = null }) {
           image: cacheBustImage(resolvedImageUrl),
           generatedAt: new Date().toISOString(),
         });
+        setRelationshipRuns([...runEntries]);
       }
     }
 
@@ -752,6 +769,10 @@ const getChartContextEntries = (chartId, targetVariable, compareVariable) => {
               ) : (
                 <p style={summaryMetricStyle}>Missing Values: None detected</p>
               )}
+              {invalidDateEntries.length > 0 && <div>
+                <p style={{ ...summaryMetricStyle, fontWeight: 600 }}>Invalid dates (non-null, unparseable):</p>
+                {invalidDateEntries.map(([field, count]) => <p key={field} style={summaryMetricStyle}>{field}: {count}</p>)}
+              </div>}
             </div>
           </div>
 
@@ -1065,7 +1086,7 @@ const getChartContextEntries = (chartId, targetVariable, compareVariable) => {
         <button
           type="button"
           onClick={applyAxisChanges}
-          disabled={!activeChart || !hasPendingChanges}
+          disabled={!activeChart || !hasPendingChanges || relationshipLoading}
           style={{
             padding: "0.4rem 0.8rem",
             borderRadius: "6px",
@@ -1079,7 +1100,7 @@ const getChartContextEntries = (chartId, targetVariable, compareVariable) => {
         <button
           type="button"
           onClick={handleResetZoom}
-          disabled={!activeChart}
+          disabled={!activeChart || relationshipLoading}
           style={{ padding: "0.4rem 0.8rem", borderRadius: "6px", border: "1px solid #ccc", cursor: "pointer" }}
         >
           Reset Zoom
@@ -1087,7 +1108,7 @@ const getChartContextEntries = (chartId, targetVariable, compareVariable) => {
         <button
           type="button"
           onClick={handleResetChart}
-          disabled={!activeChart}
+          disabled={!activeChart || relationshipLoading}
           style={{ padding: "0.4rem 0.8rem", borderRadius: "6px", border: "1px solid #ccc", cursor: "pointer" }}
         >
           Reset Chart
