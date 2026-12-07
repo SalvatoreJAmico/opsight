@@ -35,6 +35,12 @@ The current demo has been tested with selected CSV, SQL, JSON, Parquet, and XLSX
 
 The long-term goal is to handle every dataset. Support for arbitrary dataset structures is still being developed and validated.
 
+## V2 Architecture and Roadmap
+
+The V2 plan targets a universal data pipeline adaptable to different businesses through independent Python libraries and an updated React UI. The base focuses on data handling and manual retrieval; charting, analytics, and future LLM chat are optional plug-ins. These are planned changes, not additional capabilities already implemented in the current demo.
+
+See the [V2 documentation](docs/public/v2/README.md) for [requirements](docs/public/v2/requirements.md), [architecture](docs/public/v2/architecture.md), the [UI plan](docs/public/v2/ui.md), the [milestone and issue roadmap](docs/public/v2/roadmap.md), and [optional chat/module recommendations](docs/public/v2/chat.md).
+
 ## Problem It Solves
 
 Many teams receive data that is inconsistent across files and systems. Before any useful analysis, that data must be standardized and validated.
