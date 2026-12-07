@@ -61,13 +61,13 @@ This runbook covers:
 1. Runtime contract check:
 
 ```powershell
-./validate_opsight_runtime.bat
+./scripts/validate_opsight_runtime.bat
 ```
 
 2. Live smoke suite check:
 
 ```powershell
-./run_live_smoke_tests.bat https://<frontend-host> https://<api-host>
+./scripts/run_live_smoke_tests.bat https://<frontend-host> https://<api-host>
 ```
 
 3. Confirm successful checks include:

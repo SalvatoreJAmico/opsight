@@ -152,7 +152,7 @@ These values should be supplied through deployment settings rather than committe
 Use the repo validator before or after setting Azure Container Apps configuration:
 
 ```powershell
-./validate_opsight_runtime.bat
+./scripts/validate_opsight_runtime.bat
 ```
 
 That command validates the current production contract, including the current Blob connection-string requirement, without printing secret values.
