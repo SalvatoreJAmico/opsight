@@ -885,6 +885,6 @@ describe("dataset-aware chart selection", () => {
     expect(getGroupedBoxplot).not.toHaveBeenCalled();
     expect(getScatter).toHaveBeenCalled();
     expect(getTimeLine).toHaveBeenCalled();
-    expect(screen.getByText(/too many distinct groups/)).toBeInTheDocument();
+    expect(await screen.findByText(/Some charts could not be generated:/)).toHaveTextContent("too many distinct groups");
   });
 });
