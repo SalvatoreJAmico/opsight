@@ -1,3 +1,5 @@
+## This file contains the configuration for datasets used in the project. Each dataset is represented as a dictionary with its source type, format, and path or database details.
+
 DATASET_MAP = {
     "sales_csv": {
         "source_type": "blob",
@@ -25,4 +27,5 @@ DATASET_MAP = {
         "schema": "dbo",
         "table": "Orders",
     },
+
 }
